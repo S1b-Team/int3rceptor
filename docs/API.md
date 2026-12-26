@@ -40,6 +40,7 @@ Only the desktop shell (`tauri://localhost`, `http(s)://tauri.localhost`) and th
 | GET | `/api/requests/:id` | One request |
 | POST | `/api/requests/:id/repeat` | Replay a stored request |
 | GET | `/api/requests/export` | Export capture |
+| POST | `/api/requests/import` | Import a HAR file (raw JSON body) into the capture. Returns `{"imported": n, "skipped": m}`; `400` if the body is not a HAR file or has more than 10,000 entries; `413` if the body is larger than `MAX_HAR_BYTES` (2 MiB, the default `INTERCEPTOR_MAX_BODY_BYTES`). The parser checks that size before reading the JSON, and stops reading `log.entries` once the entry cap is exceeded. Entries that are not usable (non-http(s) URL, invalid method) are skipped. The body is also limited by `INTERCEPTOR_MAX_BODY_BYTES`. |
 
 ## Repeater
 
