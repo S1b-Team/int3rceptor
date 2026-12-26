@@ -366,7 +366,7 @@ async fn export_requests(
 }
 
 /// Import a HAR file (the raw JSON body) into the capture. The size is bounded by
-/// the API body limit and the entry count by `MAX_HAR_ENTRIES`.
+/// the API body limit and by `MAX_HAR_BYTES`, and the entry count by `MAX_HAR_ENTRIES`.
 async fn import_requests(
     Extension(state): Extension<Arc<AppState>>,
     body: Bytes,
@@ -374,11 +374,13 @@ async fn import_requests(
     let import = match interceptor_core::har::parse_har(&body) {
         Ok(import) => import,
         Err(err) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "error": err.to_string() })),
-            )
-                .into_response();
+            let status = match err {
+                interceptor_core::har::HarError::PayloadTooLarge { .. } => {
+                    StatusCode::PAYLOAD_TOO_LARGE
+                }
+                _ => StatusCode::BAD_REQUEST,
+            };
+            return (status, Json(json!({ "error": err.to_string() }))).into_response();
         }
     };
 
@@ -1333,6 +1335,20 @@ mod proxy_route_tests {
         for body in [b"not json".to_vec(), b"{}".to_vec(), b"[]".to_vec()] {
             let (status, body) = post_import(state.clone(), body).await;
             assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert!(body["error"].is_string());
+        }
+        assert!(state.capture.is_empty());
+    }
+
+    #[tokio::test]
+    async fn import_har_rejects_oversized_payload_with_413() {
+        let state = test_state().await;
+        let body = vec![b'x'; interceptor_core::har::MAX_HAR_BYTES + 1];
+        let (status, body) = post_import(state.clone(), body).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        // When the body reaches the handler, the error is JSON. The Bytes extractor
+        // may answer 413 first when its default limit is the same 2 MiB.
+        if !body.is_null() {
             assert!(body["error"].is_string());
         }
         assert!(state.capture.is_empty());
